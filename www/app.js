@@ -345,7 +345,8 @@
       <div class="sub">Monitor-only (grey) · new orders (green) · exit-only (amber). ${ph.next ? esc(ph.next.label) + '.' : ''}</div>
       <div class="days">${[1, 2, 3, 4, 5, 6, 0].filter((d) => d >= 1 && d <= 5 || S.days.includes(d)).map((d) => `<span class="dchip ${S.days.includes(d) ? 'on' : ''} ${d === wd ? 'today' : ''}">${S.days.includes(d) ? '✓' : '✗'} ${QT.dayName(d)}</span>`).join('')}</div>
       <div class="tiles"><div>Orders today<b>${done.length} done · ${rej.length} rej</b></div><div>New trades<b>${newT} / ${S.maxTradesPerDay}</b></div><div>Exits today<b>${exits.length}</b></div><div>Realized today<b class="${cls(rt)}">${inr(rt)}</b></div><div>Open now<b>${P.open().length} / ${S.maxOpen}</b></div><div>Loss limit used<b>${rt < 0 ? Math.min(100, (-rt / lim) * 100).toFixed(0) : 0}%</b></div></div>
-      <div class="btns"><button class="btn sm ghost" data-act="newsession">Clear all old orders &amp; start fresh</button></div></div>`;
+      <div class="sub">Weekly close: ${S.weeklyClose ? `<b>${QT.dayName(S.weekCloseDay)} ${esc(S.weekCloseTime)}</b> - all open positions are closed${QT.isWeeklyCloseDate(S, day) ? ' <b class="warn">(today)</b>' : ''}` : 'OFF (Settings > Target & exit rules)'}</div>
+      <div class="btns"><button class="btn sm red" data-act="closeall">Close ALL positions now</button><button class="btn sm ghost" data-act="newsession">Clear all old orders &amp; start fresh</button></div></div>`;
     const lks = Object.entries(P.st.locks || {});
     if (lks.length) h += `<div class="card"><h4>Re-entry locked (waiting for reversal)</h4>${lks.map(([sy, l]) => `<div class="kv"><b>🔒 ${esc(sy)}</b> ${l.dir === 'U' ? 'bullish' : l.dir === 'D' ? 'bearish' : 'neutral'} orders blocked since ${esc(l.why)} ${hhmm(l.since)}</div>`).join('')}</div>`;
     const lg = QT.Run.log.filter((x) => isToday(x.t)).slice(0, 14);
@@ -361,7 +362,7 @@
       Option now <b>${num(v.premNow ?? Math.abs(t.val))}</b>${v.est ? ' <span class="warn">(estimate - quote looks wrong)</span>' : ''}${v.stale ? ' <span class="warn">(no fresh price)</span>' : ''}<br>
       TARGET on ${BASIS[tb]}${tb === 'both' ? ' (both must hold)' : ''}: premium ${dir} ${num(t.exitTarget)} ${ok(v.premT)} · underlying ${tgS} ${t.targetSpot ? ok(v.spT) : ''} · verified ${v.tN || 0}/${v.tc || S.targetConfirm}<br>
       STOP on ${BASIS[sb]}${sb === 'both' ? ' (both must hold)' : ''}: premium ${sdir} ${num(t.exitSL)} ${ok(v.premS)} · underlying ${slS} ${t.slSpot ? ok(v.spS) : ''} · verified ${v.sN || 0}/${v.sc || S.slConfirm}<br>
-      Exit-by <b>${t.exitBy}</b>${t.bias === 'U' ? ` · exit if spot closes below 20-DMA ${num(t.ma20)}` : t.bias === 'D' ? ` · exit if spot closes above 20-DMA ${num(t.ma20)}` : t.range ? ` · exit if spot leaves ${num(t.range[0], 0)}-${num(t.range[1], 0)}` : ' · exit if still flat at half time'}</div>`;
+      ${S.weeklyClose ? `Weekly close: <b>${QT.dayName(S.weekCloseDay)} ${esc(S.weekCloseTime)}</b><br>` : ''}Exit-by <b>${t.exitBy}</b>${t.bias === 'U' ? ` · exit if spot closes below 20-DMA ${num(t.ma20)}` : t.bias === 'D' ? ` · exit if spot closes above 20-DMA ${num(t.ma20)}` : t.range ? ` · exit if spot leaves ${num(t.range[0], 0)}-${num(t.range[1], 0)}` : ' · exit if still flat at half time'}</div>`;
   }
   // what changed between the signal and the order that was actually filled
   function sigVsOrder(t) {
@@ -457,6 +458,7 @@
       ['targetConfirm', 'Verify target on N consecutive refreshes', 'num'], ['slConfirm', 'Verify stop-loss on N consecutive refreshes', 'num'], ['bookPct', 'Book at this % of the target profit', 'pct'],
       ['targetPct', 'Underlying target (% of spot)', 'pct'], ['slPct', 'Underlying stop-loss (% of spot)', 'pct'], ['creditTP', 'Credit trades: take profit at % of credit', 'pct'],
       ['exitBefore', 'Exit-by: bought options N days before expiry', 'num'], ['holdDays', 'Assumed days to reach target (sets the target premium)', 'num'],
+      ['weeklyClose', 'WEEKLY CLOSE: close ALL open positions once a week', 'bool'], ['weekCloseDay', 'Weekly close day', 'sel', [[5, 'Friday'], [4, 'Thursday'], [3, 'Wednesday'], [2, 'Tuesday'], [1, 'Monday']]], ['weekCloseTime', 'Weekly close time (IST, latest 15:25)', 'time'],
       ['maExit', 'Exit when the entry reason is gone (20-DMA close / range break)', 'bool'], ['closeExit', 'Underlying levels checked on closed candles', 'bool'], ['settleMin', 'No premium-based exits in first N minutes after 09:15', 'num'],
       ['reentryLock', 'After an exit, block the same-direction order until the trend reverses', 'ssel', [['target', 'After profit exits'], ['both', 'After any exit'], ['off', 'Off']]],
       ['lockProfit', 'Trailing profit lock (extra, not in the book)', 'bool'], ['lockAt', 'Lock arms at (% of target)', 'pct'], ['lockKeep', 'Exit if profit falls back to (% of target)', 'pct']]],
@@ -467,6 +469,7 @@
   const field = ([k, l, ty, opts]) => ty === 'bool' ? `<label class="tg"><span>${l}</span><input type="checkbox" data-k="${k}" ${S[k] ? 'checked' : ''}></label>`
     : ty === 'sel' ? `<label>${l}<select data-k="${k}" data-n="1">${opts.map(([v, t]) => `<option value="${v}" ${+S[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`
     : ty === 'ssel' ? `<label>${l}<select data-k="${k}">${opts.map(([v, t]) => `<option value="${v}" ${S[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`
+    : ty === 'time' ? `<label>${l}<input type="time" data-k="${k}" value="${S[k]}"></label>`
     : ty === 'text' ? `<label>${l}<input type="text" data-k="${k}" value="${esc(S[k])}" autocomplete="off"></label>`
     : ty === 'pass' ? `<label>${l}<input type="password" data-k="${k}" value="${esc(S[k])}" autocomplete="off"></label>`
     : `<label>${l}<input type="number" step="any" data-k="${k}" data-t="${ty}" value="${ty === 'pct' ? +(S[k] * 100).toFixed(4) : S[k]}"></label>`;
@@ -565,6 +568,13 @@
     else if (a === 'tog') { A.open[k] = !A.open[k]; render(); }
     else if (a === 'hseg') { A.hseg = k; render(); }
     else if (a === 'lotcheck') { await lotCheck(true); }
+    else if (a === 'closeall') {
+      if (!QT.marketOpen() && !(S.mode === 'demo' && S.demoIgnoreHours)) return toast('Market is closed - positions can be closed 09:15-15:30');
+      const op = QT.Paper.open(); if (!op.length) return toast('No open positions');
+      if (!confirm(`Close all ${op.length} open positions now?`)) return;
+      let n = 0; for (const tr of op) { let ch = A.chains[tr.sym + '|' + tr.expiry]; if (!ch) { try { ch = await A.feed.chain(tr.sym, tr.expiry); } catch (er) {} } if (ch) { QT.Paper.close(tr, 'MANUAL', S, ch); QT.Run.add(`EXIT ${tr.sym} MANUAL (close all): ${inr(tr.pnl)}`); n++; } }
+      toast(`${n} of ${op.length} position(s) closed`); render();
+    }
     else if (a === 'newsession') { if (confirm('Delete ALL old orders, trades and logs and start a fresh paper account?')) { QT.Paper.reset(S.capital); QT.Alerts.log = []; QT.Alerts.seen = {}; QT.Alerts.save(); QT.Run.clear(); A.tried = {}; toast('Fresh start: only new orders from now'); render(); } }
     else if (a === 'edu-ok') { S.eduAccepted = true; saveS(); nextModal(); }
     else if (a === 'modal-no') { nextModal(); }

@@ -14,7 +14,7 @@
       const kind = P.group((t) => (t.net > 0 ? 'Debit (buy options)' : 'Credit (sell spreads)'), ['Debit (buy options)', 'Credit (sell spreads)']);
       const a2 = P.group((t) => (t.ctx && t.ctx.a2 != null ? (t.ctx.a2 >= 2 ? 'Agent 2 score >= +2' : t.ctx.a2 >= 0 ? 'Agent 2 score 0..+1' : 'Agent 2 score < 0') : null), ['Agent 2 score >= +2', 'Agent 2 score 0..+1', 'Agent 2 score < 0']);
       const streak = P.group((t) => (t.ctx ? ((t.ctx.streak || 1) >= 2 ? '2+ candles confirmed' : '1 candle') : null), ['1 candle', '2+ candles confirmed']);
-      const exits = P.group((t) => t.status, ['TARGET HIT', 'PROFIT LOCK', 'SL HIT', 'ENTRY REASON GONE', 'EXIT-BY DUE', 'FLAT AT 1/2 TIME', 'MANUAL']);
+      const exits = P.group((t) => t.status, ['TARGET HIT', 'PROFIT LOCK', 'SL HIT', 'ENTRY REASON GONE', 'EXIT-BY DUE', 'FLAT AT 1/2 TIME', 'WEEKLY CLOSE', 'MANUAL']);
       return { Strategy: strat, 'Signal side': side, Conviction: conv, 'Trade type': kind, 'Agent 2 score': a2, 'Candle confirmation': streak, 'How trades ended': exits };
     },
     analyze(S) {

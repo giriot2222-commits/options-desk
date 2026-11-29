@@ -200,9 +200,14 @@
           const tot = QT.daysBetween(t.entryDay || today, t.exitBy), el = QT.daysBetween(t.entryDay || today, today);
           if (tot > 0 && el >= tot / 2 && Math.abs(t.curSpot / t.entrySpot - 1) < S.targetPct / 2) why = 'FLAT AT 1/2 TIME';
         }
+        // weekly close: all open positions on the close day at/after the set time (or at the next open if that was missed)
+        if (!why && S.weeklyClose && canExit) {
+          const D = QT.lastWeeklyCloseDate(S, today);
+          if (D && ((D === today && mins >= QT.weeklyCloseMin(S)) || (D < today && (t.entryDay || today) <= D))) why = 'WEEKLY CLOSE';
+        }
         if (!why && today >= t.exitBy) why = 'EXIT-BY DUE';
         if (!why && today >= t.expiry) why = 'EXPIRED';
-        if (why && v != null && (ok || viaTS || (why === 'TARGET HIT' && tb === 'spot')) && canExit) { P.close(t, why, S, ch); out.push(t); }
+        if (why && v != null && (ok || viaTS || why === 'WEEKLY CLOSE' || (why === 'TARGET HIT' && tb === 'spot')) && canExit) { P.close(t, why, S, ch); out.push(t); }
       }
       P.st.curve.push([Date.now(), P.equity(S)]); if (P.st.curve.length > 600) P.st.curve.shift();
       P.save();

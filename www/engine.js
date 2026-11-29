@@ -16,7 +16,7 @@
     // money management ("AI" sizing = risk-based lots within utilisation caps)
     sizing: 'workbook', riskPct: 0.015, marginPerTradePct: 0.1, maxUtilPct: 0.9, dailyLossPct: 0.03, maxTradesPerDay: 20,
     // profit booking (works any time the market is open, even outside the new-order window)
-    fillMode: 'ltp', targetBasis: 'premium', slBasis: 'premium', targetConfirm: 1, slConfirm: 2, reentryLock: 'target', bookPct: 1, lockProfit: false, lockAt: 0.7, lockKeep: 0.4,
+    weeklyClose: false, weekCloseDay: 5, weekCloseTime: '15:15', fillMode: 'ltp', targetBasis: 'premium', slBasis: 'premium', targetConfirm: 1, slConfirm: 2, reentryLock: 'target', bookPct: 1, lockProfit: false, lockAt: 0.7, lockKeep: 0.4,
     // Agent 2 (history & movement) + Judge
     a2Enabled: true, a2Strict: 'normal', a2Weight: 0.4,
     // broker execution (separate from the data feed)
@@ -97,8 +97,18 @@
   QT.istMin = () => { const d = QT.istNow(); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
   QT.hm = (t) => { const [h, m] = String(t).split(':'); return +h * 60 + +m; };
   QT.isWeekday = () => { const w = QT.istNow().getUTCDay(); return w >= 1 && w <= 5; };
+  // ---- weekly "close all" (default Friday): the close date rolls back over weekends / holidays to the last trading day of that week ----
+  const holSet = (S) => new Set(String(S.holidays || '').split(',').map((x) => x.trim()).filter(Boolean));
+  QT.isWeeklyCloseDate = (S, d) => {
+    const wd = new Date(d + 'T00:00:00Z').getUTCDay(), hol = holSet(S); let t = QT.addDays(d, (S.weekCloseDay || 5) - wd);
+    for (let i = 0; i < 7; i++) { const w = new Date(t + 'T00:00:00Z').getUTCDay(); if (w === 0 || w === 6 || hol.has(t)) t = QT.addDays(t, -1); else break; }
+    return t === d;
+  };
+  QT.lastWeeklyCloseDate = (S, today) => { if (!S.weeklyClose) return null; for (let k = 0; k < 8; k++) { const d = QT.addDays(today, -k); if (QT.isWeeklyCloseDate(S, d)) return d; } return null; };
+  QT.weeklyCloseMin = (S) => Math.min(QT.hm(S.weekCloseTime || '15:15'), 925);
+  QT.weeklyCloseActive = (S) => !!S.weeklyClose && QT.lastWeeklyCloseDate(S, QT.istDate()) === QT.istDate() && QT.istMin() >= QT.weeklyCloseMin(S);
   QT.dayAllowed = (S) => (S.days || [1, 2, 3, 4, 5]).includes(QT.istNow().getUTCDay());
-  QT.inWindow = (S) => QT.isWeekday() && QT.dayAllowed(S) && QT.istMin() >= QT.hm(S.tradeStart) && QT.istMin() <= QT.hm(S.tradeEnd);
+  QT.inWindow = (S) => QT.isWeekday() && QT.dayAllowed(S) && !QT.weeklyCloseActive(S) && QT.istMin() >= QT.hm(S.tradeStart) && QT.istMin() <= QT.hm(S.tradeEnd);
   const DN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   QT.dayName = (i) => DN[i];
   // today's trading phase (IST) and the time to the next phase
@@ -110,6 +120,7 @@
     if (!QT.dayAllowed(S)) return { key: 'dayoff', label: `${DN[wd]} not enabled for new orders`, on: false, next: m < 930 ? nxt(930, 'market closes') : null };
     if (m < 540) return { key: 'pre', label: 'PRE-MARKET', on: false, next: nxt(555, 'market opens 09:15') };
     if (m < 555) return { key: 'preopen', label: 'PRE-OPEN SESSION', on: false, next: nxt(555, 'market opens 09:15') };
+    if (m >= t0 && m <= 930 && QT.weeklyCloseActive(S)) return { key: 'wclose', label: 'WEEKLY CLOSE - closing all positions, no new orders', on: false, next: nxt(931, 'market closes 15:30') };
     if (m < t0) return { key: 'settle', label: 'MARKET OPEN - monitor only', on: false, next: nxt(t0, 'new orders start ' + S.tradeStart) };
     if (m <= t1) return { key: 'window', label: 'TRADING WINDOW - new orders ON', on: true, next: nxt(t1 + 1, 'new orders stop ' + S.tradeEnd) };
     if (m <= 930) return { key: 'exit', label: 'EXIT-ONLY - no new orders', on: false, next: nxt(931, 'market closes 15:30') };
