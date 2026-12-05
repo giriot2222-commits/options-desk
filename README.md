@@ -39,3 +39,9 @@ No tick data; app works while open; trend signals ignore news/results; lot sizes
 - Strikes are the real listed strikes from the option chain (ATM = nearest listed strike).
 - Every measurable book rule is a hard FAIL in strict mode (liquidity, bid-ask, OI verification, trend/support, consolidation, expiry).
 - Excel-exact rounding and a double-precision normal CDF so every rupee matches the sheet.
+
+## Running with the screen off / phone off
+- **Screen off or app in background (Android app):** a foreground service + un-throttled timer keep it running (More > Settings > Background run).
+  Allow unrestricted battery and notifications. The service is built into the APK by the workflow; if it cannot compile, the workflow
+  builds the normal APK and the release name says "background service NOT included".
+- **Phone switched off:** impossible on the phone. Run `server/` on an always-on machine (see server/README.md).

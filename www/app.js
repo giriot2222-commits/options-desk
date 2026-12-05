@@ -144,13 +144,37 @@
     }
     return QT.Paper.enter(r, S, A.snap.quotes, src, { candle: A.sigTs[row.sym], candleClose: A.sig && A.sig[row.sym], ma20: A.ind[row.sym].ma20, vix: A.snap.vix, sigRow: row });
   }
-  function schedule() {
-    clearInterval(A.timer);
-    A.timer = setInterval(() => {
-      if (S.mode !== 'demo' && QT.marketOpen() && A.lastOk && Date.now() - A.lastOk > 300000) QT.Alerts.add(S, 'DATA STALE', '', 'The data feed has not updated for more than 5 minutes during market hours.', 'stale|' + Math.floor(Date.now() / 3600000));
-      if (S.mode === 'demo' || QT.marketOpen()) refresh();
-    }, Math.max(15, S.refreshSec) * 1000);
+  // ---------- background run: un-throttled ticker + Android foreground service ----------
+  const KA = () => globalThis.Capacitor && globalThis.Capacitor.Plugins && globalThis.Capacitor.Plugins.KeepAlive;
+  async function bgSync() {
+    const ka = KA(); if (!ka) { A.bgState = 'not included in this build'; return; }
+    try {
+      const want = S.bgRun && (S.autoTrade || QT.Paper.open().length > 0 || S.weeklyClose);
+      if (want && !A.bgOn) { await ka.start({ title: 'Options Desk is running', text: 'Monitoring signals and positions' }); A.bgOn = true; const LN = globalThis.Capacitor.Plugins.LocalNotifications; if (LN && !A.askedNoti) { A.askedNoti = true; try { await LN.requestPermissions(); } catch (e) {} } }
+      if (!want && A.bgOn) { await ka.stop(); A.bgOn = false; A.wake = false; }
+      const m = QT.istMin(), needWake = !!A.bgOn && QT.isWeekday() && m >= 535 && m <= 945; // 08:55-15:45 on trading days
+      if (needWake !== !!A.wake) { await ka.wake({ on: needWake }); A.wake = needWake; }
+      A.bgState = A.bgOn ? 'RUNNING' + (A.wake ? ' (CPU awake for market hours)' : ' (idle outside market hours)') : 'OFF';
+    } catch (e) { A.bgState = 'error: ' + (e && e.message); }
   }
+  async function batteryInfo() { const ka = KA(); if (!ka) return; try { A.bat = (await ka.batteryStatus()).ignoring; } catch (e) {} }
+  function startTicker(fn) {
+    if (A.ticker) { try { A.ticker.terminate(); } catch (e) {} A.ticker = null; }
+    clearInterval(A.timer); A.timer = null;
+    try { // a Worker's timer keeps firing while the page is hidden; its messages wake the main thread
+      const w = new Worker(URL.createObjectURL(new Blob(['let id=null;onmessage=function(e){clearInterval(id);if(e.data>0)id=setInterval(function(){postMessage(1)},e.data)}'], { type: 'text/javascript' })));
+      w.onmessage = fn; w.postMessage(5000); A.ticker = w;
+    } catch (e) { A.timer = setInterval(fn, 5000); }
+  }
+  function schedule() {
+    startTicker(() => {
+      bgSync();
+      if (S.mode !== 'demo' && QT.marketOpen() && A.lastOk && Date.now() - A.lastOk > 300000) QT.Alerts.add(S, 'DATA STALE', '', 'The data feed has not updated for more than 5 minutes during market hours.', 'stale|' + Math.floor(Date.now() / 3600000));
+      if ((S.mode === 'demo' || QT.marketOpen()) && Date.now() - (A.lastTick || 0) >= Math.max(15, S.refreshSec) * 1000 - 500) { A.lastTick = Date.now(); refresh(); }
+      else if (!A.busy && !document.hidden) paintHeader();
+    });
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !A.busy && (S.mode === 'demo' || QT.marketOpen())) { A.lastTick = Date.now(); refresh(); } });
   function toast(m) { A.toast = m; paintToast(); setTimeout(() => { if (A.toast === m) { A.toast = ''; paintToast(); } }, 4000); }
   const paintToast = () => { const t = $('#toast'); t.textContent = A.toast; t.style.display = A.toast ? 'block' : 'none'; };
 
@@ -490,6 +514,10 @@
       ${S.orderBroker === 'upstox' ? field(['brokerToken', 'Upstox TRADING access token (not the Analytics token)', 'pass']) + field(['algoId', 'Algo ID / name (only if your broker requires it)', 'text']) : field(['webhookUrl', 'Order webhook URL', 'text']) + field(['webhookHeaders', 'Webhook headers (JSON)', 'text']) + field(['webhookBody', 'Webhook body template ({sym} {expiry} {strike} {type} {side} {qty} {lots} {price} {key} {ordertype} {product})', 'text'])}
       ${field(['dryRun', 'Dry run: log orders but DO NOT send', 'bool'])}${field(['product', 'Product', 'ssel', [['D', 'Delivery / NRML (positional)'], ['I', 'Intraday (MIS)']]])}${field(['orderType', 'Order type', 'ssel', [['LIMIT', 'LIMIT at paper-fill price'], ['MARKET', 'MARKET']]])}${field(['maxOrderValue', 'Max value per order (₹)', 'num'])}${field(['maxLiveOrdersDay', 'Max live orders per day', 'num'])}
       <div class="btns"><button class="btn sm red" data-act="paperonly">Stop live orders (Paper only)</button></div>` : ''}</div>
+      <div class="card"><h4>Background run (screen off / app in background)</h4>${field(['bgRun', 'Keep running in the background (Android service)', 'bool'])}
+      <div class="sub">Service: <b>${esc(A.bgState || (KA() ? 'checking…' : 'not included in this build'))}</b> · Battery: <b>${A.bat === true ? 'unrestricted ✓' : A.bat === false ? 'restricted ⚠' : 'unknown'}</b></div>
+      <div class="btns"><button class="btn sm" data-act="batt">Allow unrestricted battery</button><button class="btn sm ghost" data-act="bgstatus">Refresh status</button></div>
+      <div class="sub" style="margin-top:6px">Works when the screen is off, the phone is locked, or you switch apps. It cannot work if the phone is powered off, has no internet, or if the phone maker's battery manager kills the app: set the app to <b>Unrestricted</b>, allow notifications and auto-start, and lock it in the recent-apps list. For 24/7 running even with the phone off, use the always-on server version (README).</div></div>
       <div class="card"><h4>Trading time (IST) – new orders</h4><div class="sub" style="margin-bottom:4px">Days when new orders are allowed</div><div class="days">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label class="dchip ${S.days.includes(d) ? 'on' : ''}"><input type="checkbox" data-day="${d}" ${S.days.includes(d) ? 'checked' : ''}> ${QT.dayName(d)}</label>`).join('')}</div>
       <label>New orders allowed from<input type="time" data-k="tradeStart" value="${S.tradeStart}"></label><label>New orders allowed until<input type="time" data-k="tradeEnd" value="${S.tradeEnd}"></label>
       <label class="tg"><span>Demo mode ignores trading time</span><input type="checkbox" data-k="demoIgnoreHours" ${S.demoIgnoreHours ? 'checked' : ''}></label>
@@ -568,6 +596,8 @@
     else if (a === 'tog') { A.open[k] = !A.open[k]; render(); }
     else if (a === 'hseg') { A.hseg = k; render(); }
     else if (a === 'lotcheck') { await lotCheck(true); }
+    else if (a === 'batt') { const ka = KA(); if (!ka) return toast('Background service is not in this build'); try { await ka.requestBatteryExemption(); } catch (er) {} setTimeout(async () => { await batteryInfo(); render(); }, 1500); }
+    else if (a === 'bgstatus') { await bgSync(); await batteryInfo(); render(); }
     else if (a === 'closeall') {
       if (!QT.marketOpen() && !(S.mode === 'demo' && S.demoIgnoreHours)) return toast('Market is closed - positions can be closed 09:15-15:30');
       const op = QT.Paper.open(); if (!op.length) return toast('No open positions');
@@ -629,7 +659,7 @@
     if (el.type === 'checkbox') S[k] = el.checked;
     else if (el.type === 'number') { const v = parseFloat(el.value); if (isNaN(v)) return; S[k] = el.dataset.t === 'pct' ? v / 100 : v; }
     else S[k] = el.dataset.n ? +el.value : el.value;
-    saveS(); if (k === 'refreshSec') schedule();
+    saveS(); if (k === 'refreshSec') schedule(); if (k === 'bgRun' || k === 'autoTrade') bgSync();
     if (k === 'mode' || k === 'token' || k === 'feedUrl') { A.feed = null; A.snap = null; }
     if (!['theme', 'refreshSec', 'token', 'mode', 'tradeStart', 'tradeEnd', 'autoTrade', 'capital', 'demoIgnoreHours', 'manualOutside', 'notify', 'alertMinConv', 'tgToken', 'tgChat', 'maxAge', 'execMode', 'orderBroker', 'brokerToken', 'algoId', 'dryRun', 'product', 'orderType', 'maxOrderValue', 'maxLiveOrdersDay', 'webhookUrl', 'webhookHeaders', 'webhookBody', 'feedHeaders', 'autoTune', 'optMinTrades', 'optTargetWin', 'bookPct', 'lockProfit', 'lockAt', 'lockKeep', 'riskPct', 'marginPerTradePct', 'maxUtilPct', 'dailyLossPct', 'maxTradesPerDay', 'maxOpen', 'capital', 'brokerage', 'sttPct', 'slipPct'].includes(k)) later();
     if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'time') render(); else paintHeader();
@@ -645,7 +675,6 @@
     if (S.execMode === 'auto') QT.Broker.send(S, t, 'exit', 'auto').then(() => render());
     else pushModal({ kind: 'broker', type: 'exit', trade: t, src: 'auto' });
   };
-  QT.app = { S: () => S, A, refresh };
-  setInterval(() => { if (!A.busy) paintHeader(); }, 5000);
-  document.addEventListener('DOMContentLoaded', () => { if (freshStart) setTimeout(() => toast('New session: all old orders cleared'), 500); if (!S.eduAccepted) A.modal = { kind: 'edu' }; render(); schedule(); if (S.mode === 'demo' || S.token) refresh(); });
+  QT.app = { S: () => S, A, refresh, render };
+  document.addEventListener('DOMContentLoaded', () => { bgSync(); batteryInfo(); if (freshStart) setTimeout(() => toast('New session: all old orders cleared'), 500); if (!S.eduAccepted) A.modal = { kind: 'edu' }; render(); schedule(); if (S.mode === 'demo' || S.token) refresh(); });
 })();

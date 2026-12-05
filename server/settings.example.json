@@ -1,0 +1,14 @@
+{
+  "mode": "live",
+  "token": "PASTE-UPSTOX-ANALYTICS-TOKEN",
+  "autoTrade": true,
+  "execMode": "paper",
+  "tgToken": "PASTE-TELEGRAM-BOT-TOKEN",
+  "tgChat": "PASTE-YOUR-CHAT-ID",
+  "profitGoal": 4500,
+  "tradeStart": "09:30",
+  "tradeEnd": "15:10",
+  "days": [1, 2, 3, 4, 5],
+  "weeklyClose": false,
+  "refreshSec": 60
+}

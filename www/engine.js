@@ -16,7 +16,7 @@
     // money management ("AI" sizing = risk-based lots within utilisation caps)
     sizing: 'workbook', riskPct: 0.015, marginPerTradePct: 0.1, maxUtilPct: 0.9, dailyLossPct: 0.03, maxTradesPerDay: 20,
     // profit booking (works any time the market is open, even outside the new-order window)
-    weeklyClose: false, weekCloseDay: 5, weekCloseTime: '15:15', fillMode: 'ltp', targetBasis: 'premium', slBasis: 'premium', targetConfirm: 1, slConfirm: 2, reentryLock: 'target', bookPct: 1, lockProfit: false, lockAt: 0.7, lockKeep: 0.4,
+    bgRun: true, weeklyClose: false, weekCloseDay: 5, weekCloseTime: '15:15', fillMode: 'ltp', targetBasis: 'premium', slBasis: 'premium', targetConfirm: 1, slConfirm: 2, reentryLock: 'target', bookPct: 1, lockProfit: false, lockAt: 0.7, lockKeep: 0.4,
     // Agent 2 (history & movement) + Judge
     a2Enabled: true, a2Strict: 'normal', a2Weight: 0.4,
     // broker execution (separate from the data feed)

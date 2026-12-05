@@ -1,0 +1,9 @@
+{
+  "name": "options-desk-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Headless 24/7 runner for Options Desk (runs the same app code, no phone needed)",
+  "scripts": { "start": "node run.js" },
+  "dependencies": { "jsdom": "^24.1.0" },
+  "engines": { "node": ">=18" }
+}
